@@ -1,0 +1,542 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="color-scheme" content="dark" />
+  <title>PotholeAI — Road Damage Detector &amp; Civic Triage</title>
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Top Header -->
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 36 36" width="26" height="26" fill="none">
+            <rect x="2" y="2" width="32" height="32" rx="8" fill="#17202e" stroke="#f59e0b" stroke-width="2" />
+            <path d="M12 29L15 7H21L24 29" stroke="#94a3b8" stroke-width="2" stroke-linecap="round" />
+            <path d="M18 10V13M18 17V20" stroke="#f59e0b" stroke-width="2" stroke-linecap="round" />
+            <ellipse cx="18" cy="24.5" rx="6.5" ry="3.2" fill="#ef4444" fill-opacity="0.32" stroke="#ef4444" stroke-width="1.8" />
+          </svg>
+        </div>
+        <div>
+          <h1 class="brand-title">Pothole<span class="accent">AI</span></h1>
+          <p class="brand-sub">YOLO Road Damage Detection &amp; Civic Severity Triage</p>
+        </div>
+      </div>
+
+      <div class="topbar-actions">
+        <span id="health-badge" class="status-pill" aria-live="polite">
+          <span class="dot"></span>
+          <span id="health-text">Connecting…</span>
+        </span>
+        <button type="button" id="open-methodology-btn" class="btn btn-ghost btn-sm">
+          Severity Model
+        </button>
+      </div>
+    </header>
+
+    <!-- Civic Telemetry KPI Strip -->
+    <section class="kpi-strip" aria-label="Civic inspection summary metrics">
+      <div class="kpi-card">
+        <span class="kpi-label">Inspections</span>
+        <span class="kpi-value" id="stat-inspections">0</span>
+        <span class="kpi-meta">Images &amp; videos scanned</span>
+      </div>
+      <div class="kpi-card">
+        <span class="kpi-label">Hazards Detected</span>
+        <span class="kpi-value" id="stat-detections">0</span>
+        <span class="kpi-meta">Total defects logged</span>
+      </div>
+      <div class="kpi-card kpi-danger">
+        <span class="kpi-label">Critical Alerts</span>
+        <span class="kpi-value" id="stat-critical">0</span>
+        <span class="kpi-meta">P1 · 24h emergency SLA</span>
+      </div>
+      <div class="kpi-card">
+        <span class="kpi-label">Avg. Road PCI</span>
+        <span class="kpi-value" id="stat-pci">100</span>
+        <span class="kpi-meta" id="stat-backlog">Est. backlog: $0</span>
+      </div>
+    </section>
+
+    <!-- Main Mode Tabs -->
+    <div class="tabs-shell">
+      <div class="tablist" focusgroup="tablist nomemory" role="tablist" aria-label="Analysis modes">
+        <button type="button" role="tab" id="tab-image" aria-selected="true" focusgroupstart>
+          <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="3" y="3" width="14" height="14" rx="2"/><circle cx="7.5" cy="7.5" r="1.5"/><path d="M17 13l-4-4-7 7"/></svg>
+          Image Scan
+        </button>
+        <button type="button" role="tab" id="tab-video" aria-selected="false">
+          <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="2.5" y="4.5" width="11" height="11" rx="2"/><path d="M13.5 8.5l4-2.5v8l-4-2.5z"/></svg>
+          Video Scan
+        </button>
+        <button type="button" role="tab" id="tab-camera" aria-selected="false">
+          <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M3 7a2 2 0 012-2h1.5l1.2-1.8A1 1 0 018.5 2.7h3a1 1 0 01.8.5L13.5 5H15a2 2 0 012 2v8a2 2 0 01-2 2H5a2 2 0 01-2-2V7z"/><circle cx="10" cy="11" r="3"/></svg>
+          Live Camera
+        </button>
+        <button type="button" role="tab" id="tab-history" aria-selected="false">
+          <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M4 5h12M4 10h12M4 15h8"/></svg>
+          History &amp; 311 Reports
+          <span class="tab-count" id="history-count-badge">0</span>
+        </button>
+      </div>
+
+      <!-- TAB 1: IMAGE SCAN -->
+      <div role="tabpanel" id="panel-image" aria-labelledby="tab-image" tabindex="0">
+        <div class="panel-body">
+          <!-- Controls Bar -->
+          <div class="control-bar">
+            <div class="control-group">
+              <label class="control-label" for="img-model-select">YOLO Model</label>
+              <select id="img-model-select" class="input-select">
+                <option value="ensemble" selected>Dual Ensemble (YOLOv8s + YOLO11n)</option>
+                <option value="pothole">Pothole Specialist (YOLOv8s)</option>
+                <option value="rdd2022">Multi-Class Damage (YOLO11n · RDD2022)</option>
+              </select>
+            </div>
+            <div class="control-group slider-group">
+              <label class="control-label" for="img-conf-slider">
+                Confidence: <strong id="img-conf-val" class="mono">0.25</strong>
+              </label>
+              <input type="range" id="img-conf-slider" min="0.10" max="0.80" step="0.05" value="0.25" />
+            </div>
+            <div class="control-group grow">
+              <label class="control-label" for="img-location">Street / Location (Optional)</label>
+              <input type="text" id="img-location" class="input-text" placeholder="e.g. Oak Ave & 4th St, Northbound Lane" />
+            </div>
+          </div>
+
+          <!-- Upload Dropzone -->
+          <div class="upload-grid">
+            <div id="img-dropzone" class="dropzone" tabindex="0" role="button" aria-label="Upload a road image for pothole detection. Drag and drop, press Enter, or paste an image from clipboard.">
+              <input type="file" id="img-file-input" accept="image/jpeg,image/png,image/webp,image/bmp" hidden />
+              <div class="dropzone-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 16V4m0 0l-4 4m4-4l4 4"/><path d="M4 16v2a2 2 0 002 2h12a2 2 0 002-2v-2"/></svg>
+              </div>
+              <p class="dropzone-title">Drop a road photo here, click to browse, or press <kbd>Ctrl+V</kbd></p>
+              <p class="dropzone-sub">JPG, PNG, WebP, BMP · up to 25 MB · Instant YOLO inference</p>
+              <span id="img-selected-chip" class="file-chip" hidden></span>
+            </div>
+
+            <div class="samples-box">
+              <div class="section-mini-header">
+                <span>Quick Test Samples</span>
+                <span class="muted-xs">1-click real inference</span>
+              </div>
+              <div id="image-samples-list" class="sample-cards"></div>
+            </div>
+          </div>
+
+          <!-- Progress / Status -->
+          <div id="img-status-wrap" class="status-bar" hidden>
+            <progress id="img-progress" aria-label="Running YOLO image detection"></progress>
+            <span id="img-status-text" role="status" aria-live="polite">Running YOLO detection…</span>
+          </div>
+
+          <!-- Image Results Workspace -->
+          <section id="img-results" class="results-workspace" hidden aria-label="Image detection results">
+            <div class="results-header">
+              <div>
+                <div class="ticket-row">
+                  <span class="ticket-badge mono" id="res-ticket-id">RD-000000</span>
+                  <span class="status-tag" id="res-report-status">Unreported</span>
+                  <span class="muted-sm mono" id="res-meta-info"></span>
+                </div>
+                <h2 class="results-title" id="res-filename">Inspection Report</h2>
+              </div>
+              <div class="results-actions">
+                <button type="button" id="btn-file-report" class="btn btn-primary btn-sm">File 311 Report</button>
+                <a id="btn-export-pdf" class="btn btn-secondary btn-sm" href="#" download>Export PDF</a>
+                <a id="btn-export-csv" class="btn btn-ghost btn-sm" href="#" download>CSV</a>
+                <a id="btn-export-json" class="btn btn-ghost btn-sm" href="#" download>JSON</a>
+              </div>
+            </div>
+
+            <div class="results-grid">
+              <!-- Visual Canvas Column -->
+              <div class="viewer-card">
+                <div class="viewer-toolbar">
+                  <div class="segmented" role="group" aria-label="Image view mode">
+                    <button type="button" class="seg-btn active" data-view="interactive">Interactive</button>
+                    <button type="button" class="seg-btn" data-view="annotated">Annotated</button>
+                    <button type="button" class="seg-btn" data-view="heatmap">Heatmap</button>
+                    <button type="button" class="seg-btn" data-view="original">Original</button>
+                  </div>
+                  <button type="button" id="btn-zoom-image" class="btn btn-ghost btn-xs" aria-label="Open image fullscreen">
+                    Zoom
+                  </button>
+                </div>
+
+                <div class="image-stage" id="image-stage">
+                  <img id="res-img" alt="Road inspection visual result" />
+                  <svg id="res-svg-overlay" class="box-overlay" aria-label="Detected damage bounding boxes"></svg>
+                </div>
+                <div class="viewer-legend">
+                  <span><i style="background:#ef4444"></i> Critical (78–100)</span>
+                  <span><i style="background:#f97316"></i> High (56–77)</span>
+                  <span><i style="background:#f59e0b"></i> Moderate (30–55)</span>
+                  <span><i style="background:#22c55e"></i> Low (0–29)</span>
+                </div>
+              </div>
+
+              <!-- PCI + Hazard List Column -->
+              <div class="insights-col">
+                <div class="pci-card">
+                  <div class="pci-score-block">
+                    <div class="pci-grade" id="res-grade">A</div>
+                    <div>
+                      <div class="pci-label">Road Condition Index (PCI)</div>
+                      <div class="pci-num"><span id="res-pci">100</span><span class="muted">/100</span> · <span id="res-condition">Good</span></div>
+                    </div>
+                  </div>
+                  <div class="pci-mini-stats">
+                    <div><span>Defects</span><strong id="res-total-defects">0</strong></div>
+                    <div><span>Max Severity</span><strong id="res-max-sev">None</strong></div>
+                    <div><span>Affected Area</span><strong id="res-area-pct">0%</strong></div>
+                    <div><span>Est. Cost</span><strong id="res-cost">$0</strong></div>
+                  </div>
+                  <p class="dispatch-note" id="res-dispatch-note"></p>
+                </div>
+
+                <div class="hazards-card">
+                  <div class="hazards-header">
+                    <h3>Detected Hazards</h3>
+                    <span class="muted-xs">Click any row to inspect &amp; highlight</span>
+                  </div>
+                  <div id="res-detections-list" class="hazards-list"></div>
+                </div>
+              </div>
+            </div>
+          </section>
+        </div>
+      </div>
+
+      <!-- TAB 2: VIDEO SCAN -->
+      <div role="tabpanel" id="panel-video" aria-labelledby="tab-video" hidden="until-found">
+        <div class="panel-body">
+          <div class="control-bar">
+            <div class="control-group">
+              <label class="control-label" for="vid-model-select">YOLO Model</label>
+              <select id="vid-model-select" class="input-select">
+                <option value="pothole" selected>Pothole Specialist (YOLOv8s — recommended)</option>
+                <option value="rdd2022">Multi-Class Damage (YOLO11n · fast)</option>
+                <option value="ensemble">Dual Ensemble (slower, highest recall)</option>
+              </select>
+            </div>
+            <div class="control-group slider-group">
+              <label class="control-label" for="vid-conf-slider">
+                Confidence: <strong id="vid-conf-val" class="mono">0.25</strong>
+              </label>
+              <input type="range" id="vid-conf-slider" min="0.10" max="0.80" step="0.05" value="0.25" />
+            </div>
+            <div class="control-group">
+              <label class="control-label" for="vid-stride-select">Frame Stride</label>
+              <select id="vid-stride-select" class="input-select">
+                <option value="2">Every 2nd frame (detailed)</option>
+                <option value="3" selected>Every 3rd frame (balanced)</option>
+                <option value="5">Every 5th frame (fast CPU)</option>
+                <option value="8">Every 8th frame (rapid triage)</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="upload-grid">
+            <div id="vid-dropzone" class="dropzone" tabindex="0" role="button" aria-label="Upload a road video for pothole detection and tracking">
+              <input type="file" id="vid-file-input" accept="video/mp4,video/avi,video/quicktime,video/x-matroska,video/webm" hidden />
+              <div class="dropzone-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="2" y="5" width="14" height="14" rx="2"/><path d="M16 10l6-3v10l-6-3z"/></svg>
+              </div>
+              <p class="dropzone-title">Drop a dashcam or road video here, or click to browse</p>
+              <p class="dropzone-sub">MP4, AVI, MOV, MKV, WebM · up to 250 MB · H.264 output + IoU tracking</p>
+            </div>
+
+            <div class="samples-box">
+              <div class="section-mini-header">
+                <span>Demo Road Clip</span>
+                <span class="muted-xs">Ready to run</span>
+              </div>
+              <div id="video-samples-list" class="sample-cards"></div>
+            </div>
+          </div>
+
+          <!-- Video Job Progress -->
+          <div id="vid-status-wrap" class="status-bar" hidden>
+            <div class="progress-head">
+              <label for="vid-progress" id="vid-status-text" role="status" aria-live="polite">Processing video…</label>
+              <span id="vid-progress-pct" class="mono">0%</span>
+            </div>
+            <progress id="vid-progress" max="100" value="0"></progress>
+          </div>
+
+          <!-- Video Results -->
+          <section id="vid-results" class="results-workspace" hidden aria-label="Video detection results">
+            <div class="results-header">
+              <div>
+                <div class="ticket-row">
+                  <span class="ticket-badge mono" id="vid-res-ticket-id">RD-000000</span>
+                  <span class="status-tag" id="vid-res-status">Unreported</span>
+                  <span class="muted-sm mono" id="vid-res-meta"></span>
+                </div>
+                <h2 class="results-title" id="vid-res-filename">Video Inspection</h2>
+              </div>
+              <div class="results-actions">
+                <button type="button" id="vid-btn-file-report" class="btn btn-primary btn-sm">File 311 Report</button>
+                <a id="vid-btn-export-pdf" class="btn btn-secondary btn-sm" href="#" download>Export PDF</a>
+                <a id="vid-btn-export-csv" class="btn btn-ghost btn-sm" href="#" download>CSV</a>
+                <a id="vid-btn-download-mp4" class="btn btn-ghost btn-sm" href="#" download>Download Video</a>
+              </div>
+            </div>
+
+            <div class="results-grid">
+              <div class="viewer-card">
+                <div class="video-stage">
+                  <video id="vid-player" controls playsinline preload="metadata"></video>
+                </div>
+                <div class="timeline-box">
+                  <div class="section-mini-header">
+                    <span>Hazard Severity Timeline</span>
+                    <span class="muted-xs">Click any spike to seek</span>
+                  </div>
+                  <div id="vid-timeline" class="timeline-track" role="list" aria-label="Video severity timeline markers"></div>
+                </div>
+              </div>
+
+              <div class="insights-col">
+                <div class="pci-card">
+                  <div class="pci-score-block">
+                    <div class="pci-grade" id="vid-res-grade">A</div>
+                    <div>
+                      <div class="pci-label">Corridor PCI Score</div>
+                      <div class="pci-num"><span id="vid-res-pci">100</span><span class="muted">/100</span> · <span id="vid-res-condition">Good</span></div>
+                    </div>
+                  </div>
+                  <div class="pci-mini-stats">
+                    <div><span>Unique Hazards</span><strong id="vid-res-total">0</strong></div>
+                    <div><span>Max Severity</span><strong id="vid-res-max-sev">None</strong></div>
+                    <div><span>Duration</span><strong id="vid-res-duration">0s</strong></div>
+                    <div><span>Est. Cost</span><strong id="vid-res-cost">$0</strong></div>
+                  </div>
+                  <p class="dispatch-note" id="vid-res-dispatch"></p>
+                </div>
+
+                <div class="hazards-card">
+                  <div class="hazards-header">
+                    <h3>Tracked Unique Hazards</h3>
+                    <span class="muted-xs">Click card to jump to frame</span>
+                  </div>
+                  <div id="vid-tracks-list" class="hazards-list"></div>
+                </div>
+              </div>
+            </div>
+          </section>
+        </div>
+      </div>
+
+      <!-- TAB 3: LIVE CAMERA -->
+      <div role="tabpanel" id="panel-camera" aria-labelledby="tab-camera" hidden="until-found">
+        <div class="panel-body">
+          <div class="control-bar">
+            <div class="control-group">
+              <label class="control-label" for="cam-model-select">YOLO Model</label>
+              <select id="cam-model-select" class="input-select">
+                <option value="pothole" selected>Pothole Specialist (YOLOv8s)</option>
+                <option value="rdd2022">Multi-Class Damage (YOLO11n · fast)</option>
+              </select>
+            </div>
+            <div class="control-group slider-group">
+              <label class="control-label" for="cam-conf-slider">
+                Confidence: <strong id="cam-conf-val" class="mono">0.30</strong>
+              </label>
+              <input type="range" id="cam-conf-slider" min="0.15" max="0.80" step="0.05" value="0.30" />
+            </div>
+            <div class="control-group row-buttons">
+              <button type="button" id="cam-start-btn" class="btn btn-primary btn-sm">Start Camera</button>
+              <button type="button" id="cam-scan-btn" class="btn btn-secondary btn-sm" disabled>Auto-Scan (Off)</button>
+              <button type="button" id="cam-snap-btn" class="btn btn-ghost btn-sm" disabled>Capture &amp; Save</button>
+            </div>
+          </div>
+
+          <div class="camera-layout">
+            <div class="viewer-card">
+              <div class="camera-stage">
+                <video id="cam-video" autoplay playsinline muted></video>
+                <svg id="cam-overlay" class="box-overlay" aria-label="Live camera detection overlay"></svg>
+                <div id="cam-placeholder" class="cam-placeholder">
+                  <p>Camera feed is off.</p>
+                  <p class="muted-sm">Click <strong>Start Camera</strong> to scan road surfaces live using your webcam or mobile camera.</p>
+                </div>
+              </div>
+              <canvas id="cam-canvas" hidden></canvas>
+            </div>
+            <div class="hazards-card">
+              <div class="hazards-header">
+                <h3>Live Detections</h3>
+                <span class="mono muted-xs" id="cam-fps-meta">Idle</span>
+              </div>
+              <div id="cam-live-list" class="hazards-list">
+                <p class="empty-msg">No live scan active yet.</p>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- TAB 4: HISTORY & 311 REPORTS -->
+      <div role="tabpanel" id="panel-history" aria-labelledby="tab-history" hidden="until-found">
+        <div class="panel-body">
+          <div class="filter-bar">
+            <div class="control-group">
+              <label class="control-label" for="flt-severity">Severity</label>
+              <select id="flt-severity" class="input-select">
+                <option value="All">All Severities</option>
+                <option value="Critical">Critical</option>
+                <option value="High">High</option>
+                <option value="Moderate">Moderate</option>
+                <option value="Low">Low</option>
+              </select>
+            </div>
+            <div class="control-group">
+              <label class="control-label" for="flt-status">311 Status</label>
+              <select id="flt-status" class="input-select">
+                <option value="All">All Statuses</option>
+                <option value="Unreported">Unreported</option>
+                <option value="Reported">Reported</option>
+                <option value="Verified">Verified</option>
+                <option value="Dispatched">Dispatched</option>
+                <option value="Resolved">Resolved</option>
+              </select>
+            </div>
+            <div class="control-group">
+              <label class="control-label" for="flt-type">Media</label>
+              <select id="flt-type" class="input-select">
+                <option value="All">Images &amp; Videos</option>
+                <option value="image">Images</option>
+                <option value="video">Videos</option>
+              </select>
+            </div>
+            <button type="button" id="btn-refresh-history" class="btn btn-ghost btn-sm" style="margin-inline-start:auto;align-self:end;">Refresh</button>
+          </div>
+
+          <div tabindex="0" role="region" aria-labelledby="history-table-caption" class="table-wrapper">
+            <table id="history-table">
+              <caption id="history-table-caption" class="sr-only">Saved road damage inspections and civic 311 reports</caption>
+              <thead>
+                <tr>
+                  <th>Ticket</th>
+                  <th>Preview</th>
+                  <th>Location / File</th>
+                  <th>Type</th>
+                  <th>Defects</th>
+                  <th>Severity</th>
+                  <th>PCI</th>
+                  <th>311 Status</th>
+                  <th>Actions</th>
+                </tr>
+              </thead>
+              <tbody id="history-tbody">
+                <tr>
+                  <td colspan="9" class="empty-cell">No inspections yet. Run an image or video scan to log your first report.</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL 1: File / Update Civic 311 Report -->
+  <dialog id="report-dialog" closedby="any" aria-labelledby="report-dialog-title">
+    <form method="dialog" id="report-form" class="dialog-inner">
+      <div class="dialog-header">
+        <h1 id="report-dialog-title">File Civic 311 Road Report</h1>
+        <button type="submit" value="cancel" class="icon-close" aria-label="Close dialog">&times;</button>
+      </div>
+      <p class="muted-sm">Attach location metadata and dispatch status so public works crews can prioritize this hazard. Ticket: <strong id="dlg-ticket-id" class="mono"></strong></p>
+
+      <div class="form-grid">
+        <div class="form-field span-2">
+          <label for="dlg-location">Street Address / Landmark</label>
+          <input type="text" id="dlg-location" class="input-text" placeholder="e.g. Main St near Metro Station Gate 2" />
+        </div>
+        <div class="form-field">
+          <label for="dlg-lat">Latitude</label>
+          <input type="number" step="any" id="dlg-lat" class="input-text" placeholder="e.g. 28.6139" />
+        </div>
+        <div class="form-field">
+          <label for="dlg-lon">Longitude</label>
+          <input type="number" step="any" id="dlg-lon" class="input-text" placeholder="e.g. 77.2090" />
+        </div>
+        <div class="form-field span-2">
+          <button type="button" id="dlg-gps-btn" class="btn btn-ghost btn-xs">Use Browser GPS Location</button>
+          <span id="dlg-gps-status" class="muted-xs"></span>
+        </div>
+        <div class="form-field span-2">
+          <label for="dlg-status">Report Status</label>
+          <select id="dlg-status" class="input-select">
+            <option value="Reported">Reported (Submitted to 311)</option>
+            <option value="Verified">Verified (Confirmed by inspector)</option>
+            <option value="Dispatched">Dispatched (Repair crew assigned)</option>
+            <option value="Resolved">Resolved (Repaired)</option>
+            <option value="Unreported">Unreported (Draft)</option>
+          </select>
+        </div>
+        <div class="form-field span-2">
+          <label for="dlg-notes">Inspector / Citizen Notes</label>
+          <textarea id="dlg-notes" class="input-text" rows="3" placeholder="Traffic lane affected, standing water, near school zone…"></textarea>
+        </div>
+      </div>
+
+      <div class="dialog-footer">
+        <button type="submit" value="cancel" class="btn btn-ghost">Cancel</button>
+        <button type="submit" value="save" class="btn btn-primary" autofocus>Save Civic Report</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- MODAL 2: Severity Methodology -->
+  <dialog id="methodology-dialog" closedby="any" aria-labelledby="methodology-title">
+    <div class="dialog-inner">
+      <div class="dialog-header">
+        <h1 id="methodology-title">Severity Estimation Methodology</h1>
+        <form method="dialog"><button type="submit" class="icon-close" aria-label="Close dialog">&times;</button></form>
+      </div>
+      <p class="muted-sm">Each YOLO bounding box receives a transparent 0–100 composite severity score designed for civic repair triage:</p>
+      <div class="method-grid">
+        <div class="method-card"><strong>45%</strong><span>Normalized Area</span><p>Fraction of frame occupied by the defect using a nonlinear square-root curve.</p></div>
+        <div class="method-card"><strong>25%</strong><span>Lane Proximity</span><p>Perspective weighting based on bottom-frame proximity and driving lane center.</p></div>
+        <div class="method-card"><strong>15%</strong><span>Surface Distress</span><p>Laplacian edge fragmentation &amp; cavity shadow/contrast vs surrounding asphalt.</p></div>
+        <div class="method-card"><strong>15%</strong><span>Class &amp; Confidence</span><p>Structural damage weight (Pothole 1.0, Alligator 0.85, Transverse 0.58, Longitudinal 0.52).</p></div>
+      </div>
+      <h2 class="sub-h2">Dispatch SLA Tiers</h2>
+      <ul class="sla-list">
+        <li><span class="sev-pill" data-sev="Critical">Critical (78–100)</span> <strong>P1 · Immediate</strong> — 24h emergency dispatch &amp; hazard signage</li>
+        <li><span class="sev-pill" data-sev="High">High (56–77)</span> <strong>P2 · Urgent</strong> — 72h asphalt patching</li>
+        <li><span class="sev-pill" data-sev="Moderate">Moderate (30–55)</span> <strong>P3 · Scheduled</strong> — 14-day maintenance cycle</li>
+        <li><span class="sev-pill" data-sev="Low">Low (0–29)</span> <strong>P4 · Monitor</strong> — 30-day preventive crack sealing</li>
+      </ul>
+      <div class="dialog-footer">
+        <form method="dialog"><button type="submit" class="btn btn-primary" autofocus>Got It</button></form>
+      </div>
+    </div>
+  </dialog>
+
+  <!-- MODAL 3: Image Zoom Lightbox -->
+  <dialog id="lightbox-dialog" closedby="any" aria-labelledby="lightbox-title" class="lightbox-dialog">
+    <div class="dialog-inner">
+      <div class="dialog-header">
+        <h1 id="lightbox-title">Full-Resolution Inspection View</h1>
+        <form method="dialog"><button type="submit" class="icon-close" aria-label="Close dialog">&times;</button></form>
+      </div>
+      <img id="lightbox-img" alt="Zoomed road damage detection view" />
+    </div>
+  </dialog>
+
+  <!-- Polite toast notification -->
+  <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>
